@@ -3,3 +3,6 @@
 # agents: generated files inside vendored skills
 __pycache__/
 agents/.agents/skills/impeccable/scripts/bin/
+
+# hyprland: Nautilus bookmarks are machine-specific (written through the folded ~/.config/gtk-3.0 link)
+hyprland/.config/gtk-3.0/bookmarks
