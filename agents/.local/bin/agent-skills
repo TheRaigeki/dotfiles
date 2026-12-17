@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# agent-skills: keep the shared coding-agent skills (stow package `agents`) wired up.
+#
+#   agent-skills sync     link every skill for Claude Code, restow, set agy read rules
+#   agent-skills update   update skills from their sources, then sync
+#
+# Layout (see README.md in the package):
+#   ~/dotfiles/agents/.agents/skills/<name>   the skill files (only copy)
+#   ~/.agents -> dotfiles                     read by agy, Codex, Cursor, OpenCode, ...
+#   ~/.claude/skills/<name> -> ...            Claude Code only reads its own folder
+set -euo pipefail
+
+DOTFILES="${DOTFILES:-$HOME/dotfiles}"
+PKG="$DOTFILES/agents"
+SKILLS="$PKG/.agents/skills"
+CLAUDE_LINKS="$PKG/.claude/skills"
+AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
+
+say() { printf '%s\n' "$*"; }
+
+skills_cli() {
+  if command -v pnpm >/dev/null 2>&1; then pnpm dlx skills "$@"; else npx -y skills "$@"; fi
+}
+
+sync_claude_links() {
+  local n link
+  # One relative link per skill inside the package.
+  for dir in "$SKILLS"/*/; do
+    n=$(basename "$dir")
+    link="$CLAUDE_LINKS/$n"
+    [ -L "$link" ] || { ln -s "../../.agents/skills/$n" "$link"; say "added Claude link: $n"; }
+  done
+  # Drop package links whose skill is gone.
+  for link in "$CLAUDE_LINKS"/*; do
+    [ -L "$link" ] && [ ! -e "$link" ] && { rm "$link"; say "removed stale Claude link: $(basename "$link")"; }
+  done
+  # The skills CLI writes its own ~/.claude/skills/<name> -> ../../.agents/skills/<name>
+  # links; replace them with stow-owned ones so stow does not report conflicts.
+  for link in "$HOME/.claude/skills"/*; do
+    [ -L "$link" ] || continue
+    case "$(readlink "$link")" in
+      ../../.agents/skills/*|"$HOME/.agents/skills/"*) rm "$link" ;;
+    esac
+  done
+  (cd "$DOTFILES" && stow -t "$HOME" -R agents)
+}
+
+drop_agy_duplicates() {
+  # agy reads ~/.agents/skills itself; links in its own skills folder are duplicates.
+  local dir="$HOME/.gemini/config/skills" link target
+  [ -d "$dir" ] || return 0
+  for link in "$dir"/*; do
+    [ -L "$link" ] || continue
+    target=$(readlink -f "$link" || true)
+    case "$target" in
+      "$SKILLS"/*) rm "$link"; say "removed duplicate agy link: $(basename "$link")" ;;
+    esac
+  done
+}
+
+agy_read_rules() {
+  # Let agy read skill files (SKILL.md and their references) without asking.
+  # settings.json also holds machine state (trusted workspaces), so it is not
+  # stowed; only these rules are merged in.
+  command -v jq >/dev/null 2>&1 || { say "jq missing: agy read rules not set"; return 0; }
+  mkdir -p "$(dirname "$AGY_SETTINGS")"
+  [ -f "$AGY_SETTINGS" ] || echo '{}' >"$AGY_SETTINGS"
+  local tmp
+  tmp=$(mktemp)
+  jq --arg a "$HOME/.agents/skills" \
+     --arg b "$HOME/.claude/skills" \
+     --arg c "$(readlink -f "$SKILLS")" '
+    .permissions.allow = (((.permissions.allow // []) + ["read_file(\($a))", "read_file(\($b))", "read_file(\($c))"]) | unique)
+  ' "$AGY_SETTINGS" >"$tmp"
+  if ! cmp -s "$tmp" "$AGY_SETTINGS"; then
+    cat "$tmp" >"$AGY_SETTINGS"
+    say "agy read rules updated in $AGY_SETTINGS"
+  fi
+  rm -f "$tmp"
+}
+
+update_impeccable() {
+  # Impeccable's installer writes one build per agent. Install only the Claude
+  # Code build into a throwaway HOME and copy it into the package, so there is
+  # never a second (Codex) build. The engine binary is not kept in git: the
+  # launcher downloads and verifies it on first use.
+  local tmp
+  tmp=$(mktemp -d)
+  say "updating impeccable (Claude Code build)..."
+  if HOME="$tmp" npx -y impeccable install --global --providers=claude --no-hooks -y >/dev/null \
+     && [ -f "$tmp/.claude/skills/impeccable/SKILL.md" ]; then
+    rsync -a --delete --exclude 'scripts/bin/' "$tmp/.claude/skills/impeccable/" "$SKILLS/impeccable/"
+    # Its Claude Code subagents ship with the same version.
+    rm -f "$PKG/.claude/agents"/impeccable-*.md
+    cp "$tmp/.claude/agents"/impeccable-*.md "$PKG/.claude/agents/"
+  else
+    say "impeccable install failed; left unchanged"
+  fi
+  rm -rf "$tmp"
+  say "impeccable now $(grep -m1 '^version:' "$SKILLS/impeccable/SKILL.md" | cut -d' ' -f2)"
+}
+
+cmd_sync() {
+  sync_claude_links
+  drop_agy_duplicates
+  agy_read_rules
+  say "synced: $(find "$SKILLS" -mindepth 1 -maxdepth 1 -type d | wc -l) skills"
+}
+
+cmd_update() {
+  skills_cli update -g -y
+  update_impeccable
+  cmd_sync
+  say "review the changes with: git -C \"$DOTFILES\" status agents"
+}
+
+case "${1:-}" in
+  sync) cmd_sync ;;
+  update) cmd_update ;;
+  *) say "usage: agent-skills sync|update"; exit 2 ;;
+esac

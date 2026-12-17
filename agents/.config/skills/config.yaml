@@ -1,0 +1,13 @@
+# Global config of the `skills` CLI (npx skills / pnpm dlx skills).
+# Shared skills live once in ~/.agents/skills (stow package `agents`).
+# Agents that read ~/.agents/skills themselves (Antigravity CLI `agy`, Codex,
+# Cursor, OpenCode, ...) need no extra link; Claude Code only reads
+# ~/.claude/skills, so it is the only agent that gets a symlink.
+scope: global
+mode: symlink
+agents:
+  default:
+    - claude-code
+  exclude:
+    - antigravity-cli
+    - antigravity
