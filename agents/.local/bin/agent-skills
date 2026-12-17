@@ -2,7 +2,8 @@
 # agent-skills: keep the shared coding-agent skills (stow package `agents`) wired up.
 #
 #   agent-skills sync     link every skill for Claude Code, restow, set agy read rules
-#   agent-skills update   update skills from their sources, then sync
+#   agent-skills update [impeccable]
+#                         update skills from their sources (or only impeccable), then sync
 #
 # Layout (see README.md in the package):
 #   ~/dotfiles/agents/.agents/skills/<name>   the skill files (only copy)
@@ -90,6 +91,9 @@ update_impeccable() {
   if HOME="$tmp" npx -y impeccable install --global --providers=claude --no-hooks -y >/dev/null \
      && [ -f "$tmp/.claude/skills/impeccable/SKILL.md" ]; then
     rsync -a --delete --exclude 'scripts/bin/' "$tmp/.claude/skills/impeccable/" "$SKILLS/impeccable/"
+    # An engine left next to the launcher is used without a version check;
+    # drop it so the launcher fetches the engine matching scripts/VERSION.
+    rm -rf "$SKILLS/impeccable/scripts/bin"
     # Its Claude Code subagents ship with the same version.
     rm -f "$PKG/.claude/agents"/impeccable-*.md
     cp "$tmp/.claude/agents"/impeccable-*.md "$PKG/.claude/agents/"
@@ -108,7 +112,7 @@ cmd_sync() {
 }
 
 cmd_update() {
-  skills_cli update -g -y
+  [ "${1:-}" = impeccable ] || skills_cli update -g -y
   update_impeccable
   cmd_sync
   say "review the changes with: git -C \"$DOTFILES\" status agents"
@@ -116,6 +120,6 @@ cmd_update() {
 
 case "${1:-}" in
   sync) cmd_sync ;;
-  update) cmd_update ;;
-  *) say "usage: agent-skills sync|update"; exit 2 ;;
+  update) cmd_update "${2:-}" ;;
+  *) say "usage: agent-skills sync | update [impeccable]"; exit 2 ;;
 esac
