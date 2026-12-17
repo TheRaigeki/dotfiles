@@ -26,37 +26,39 @@ cd ~/dotfiles && stow agents
 agent-skills sync
 ```
 
-`sync` adds missing Claude Code links, restows, removes duplicate links in
+## Everyday use
+
+```sh
+agent-skills install <owner/repo>        # or a GitHub URL, e.g. https://github.com/nutlope/hallmark
+agent-skills install ./my-skill          # a local folder with a SKILL.md (copied in)
+agent-skills remove <name>...
+agent-skills list                        # every skill and where it comes from
+agent-skills update                      # everything; `update impeccable` for impeccable only
+git -C ~/dotfiles diff --stat agents     # then commit and push as usual
+```
+
+`install`, `remove` and `update` end with `agent-skills sync`, which adds or
+removes the Claude Code links, restows, removes duplicate links in
 `~/.gemini/config/skills`, and merges read rules for the skill folders into
 `~/.gemini/antigravity-cli/settings.json`, so agy loads skill references
 without a permission prompt. That file is not stowed because agy also keeps
 machine state in it (trusted workspaces).
 
-## Add a skill
+Downloads go through the `skills` CLI (`pnpm dlx skills`), which also runs the
+skills.sh security audits and records the source in the lock file.
 
-```sh
-pnpm dlx skills add <owner/repo> -g   # lands in ~/.agents/skills, lock entry written
-agent-skills sync                     # turns its Claude Code link into a stowed one
-```
-
-For a skill without an installer, copy its folder into `.agents/skills/` and
-run `agent-skills sync`.
-
-## Update
-
-```sh
-agent-skills update
-git -C ~/dotfiles diff --stat agents
-```
+## Updates
 
 - Skills with a lock entry are updated by `skills update -g`.
 - impeccable has its own installer, which writes a separate build per agent.
-  `update` installs only the Claude Code build in a throwaway HOME and copies
-  it here, together with its subagents. Never install impeccable for Codex or
-  Antigravity: that recreates a second, diverging copy. Its engine binary
-  (`scripts/bin/`) is gitignored and downloaded by the launcher on first use.
-- Not tracked by a lock, updated by hand: the claudekit skills (banner-design,
-  brand, design, design-system, slides, ui-styling), ui-ux-pro-max and reel.
+  `agent-skills update impeccable` (also used by `install pbakaus/impeccable`)
+  installs only the Claude Code build in a throwaway HOME and copies it here,
+  together with its subagents. Never run impeccable's own installer: that
+  recreates a second, diverging copy. Its engine binary (`scripts/bin/`) is
+  gitignored and downloaded by the launcher on first use.
+- Shown as "local" by `agent-skills list` and updated by hand: the claudekit
+  skills (banner-design, brand, design, design-system, slides, ui-styling),
+  ui-ux-pro-max and reel.
 
 ## Not in here
 

@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # agent-skills: keep the shared coding-agent skills (stow package `agents`) wired up.
 #
-#   agent-skills sync     link every skill for Claude Code, restow, set agy read rules
-#   agent-skills update [impeccable]
-#                         update skills from their sources (or only impeccable), then sync
+#   agent-skills install <owner/repo | github-url | ./skill-folder> [skills CLI options]
+#   agent-skills remove <name>...
+#   agent-skills list
+#   agent-skills update [impeccable]   update from the sources (or only impeccable)
+#   agent-skills sync                  link for Claude Code, restow, set agy read rules
+#
+# install, remove and update end with sync. The skills CLI (pnpm dlx skills)
+# does the downloading; its config (~/.config/skills/config.yaml) keeps every
+# skill in ~/.agents/skills and links it only for Claude Code.
 #
 # Layout (see README.md in the package):
 #   ~/dotfiles/agents/.agents/skills/<name>   the skill files (only copy)
@@ -111,6 +117,51 @@ cmd_sync() {
   say "synced: $(find "$SKILLS" -mindepth 1 -maxdepth 1 -type d | wc -l) skills"
 }
 
+cmd_install() {
+  [ $# -ge 1 ] || { say "usage: agent-skills install <owner/repo | github-url | ./skill-folder> [skills CLI options]"; exit 2; }
+  local src=$1 name
+  case "$src" in
+    *pbakaus/impeccable*|impeccable)
+      # Its own installer would add a second build per agent; keep the Claude Code one only.
+      update_impeccable ;;
+    *)
+      if [ -d "$src" ]; then
+        # A local skill folder (one with a SKILL.md): copy it in as it is.
+        [ -f "$src/SKILL.md" ] || { say "$src has no SKILL.md"; exit 1; }
+        name=$(basename "$(cd "$src" && pwd)")
+        [ ! -e "$SKILLS/$name" ] || { say "skill $name already exists in $SKILLS"; exit 1; }
+        cp -r "$src" "$SKILLS/$name"
+        say "copied $name into $SKILLS"
+      else
+        skills_cli add "$@" -g
+      fi ;;
+  esac
+  cmd_sync
+  say "commit with: git -C \"$DOTFILES\" add agents && git -C \"$DOTFILES\" commit"
+}
+
+cmd_remove() {
+  [ $# -ge 1 ] || { say "usage: agent-skills remove <name>..."; exit 2; }
+  local n
+  skills_cli remove "$@" -g -y || true
+  # Skills the CLI does not know (copied in by hand) go here.
+  for n in "$@"; do
+    case "$n" in */*|.|..|'') say "skipping invalid name: $n"; continue ;; esac
+    [ -e "$SKILLS/$n" ] && { rm -rf "${SKILLS:?}/$n"; say "removed $n"; }
+  done
+  cmd_sync
+}
+
+cmd_list() {
+  local lock="$PKG/.local/state/skills/.skill-lock.json" n src
+  for dir in "$SKILLS"/*/; do
+    n=$(basename "$dir")
+    src=$(jq -r --arg n "$n" '.skills[$n].source // "local (no source, update by hand)"' "$lock" 2>/dev/null || echo "?")
+    [ "$n" = impeccable ] && src="pbakaus/impeccable (agent-skills update impeccable)"
+    printf '%-24s %s\n' "$n" "$src"
+  done
+}
+
 cmd_update() {
   [ "${1:-}" = impeccable ] || skills_cli update -g -y
   update_impeccable
@@ -118,8 +169,12 @@ cmd_update() {
   say "review the changes with: git -C \"$DOTFILES\" status agents"
 }
 
-case "${1:-}" in
+cmd=${1:-}; shift || true
+case "$cmd" in
+  install|add) cmd_install "$@" ;;
+  remove|uninstall|rm) cmd_remove "$@" ;;
+  list|ls) cmd_list ;;
+  update) cmd_update "${1:-}" ;;
   sync) cmd_sync ;;
-  update) cmd_update "${2:-}" ;;
-  *) say "usage: agent-skills sync | update [impeccable]"; exit 2 ;;
+  *) say "usage: agent-skills install <repo|url|folder> | remove <name>... | list | update [impeccable] | sync"; exit 2 ;;
 esac
