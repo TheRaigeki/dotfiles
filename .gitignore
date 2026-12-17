@@ -1,1 +1,5 @@
 .DS_STORE
+
+# agents: generated files inside vendored skills
+__pycache__/
+agents/.agents/skills/impeccable/scripts/bin/
