@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
-# agent-skills: keep the shared coding-agent skills (stow package `agents`) wired up.
+# Manage the skills shared by all coding agents. See agents/README.md.
 #
-#   agent-skills install <owner/repo | github-url | ./skill-folder> [skills CLI options]
+#   agent-skills restore                  new machine: link the config, install every skill in the lock file
+#   agent-skills install <owner/repo>     install from GitHub (options are passed to the skills CLI, e.g. -s <name>)
 #   agent-skills remove <name>...
 #   agent-skills list
-#   agent-skills update [impeccable]   update from the sources (or only impeccable)
-#   agent-skills sync                  link for Claude Code, restow, set agy read rules
+#   agent-skills update [impeccable]
+#   agent-skills sync                     repair the Claude Code links and agy's read rules
 #
-# install, remove and update end with sync. The skills CLI (pnpm dlx skills)
-# does the downloading; its config (~/.config/skills/config.yaml) keeps every
-# skill in ~/.agents/skills and links it only for Claude Code.
-#
-# Layout (see README.md in the package):
-#   ~/dotfiles/agents/.agents/skills/<name>   the skill files (only copy)
-#   ~/.agents -> dotfiles                     read by agy, Codex, Cursor, OpenCode, ...
-#   ~/.claude/skills/<name> -> ...            Claude Code only reads its own folder
+# Skills are not in git; only the lock file that names their sources is.
 set -euo pipefail
 
 DOTFILES="${DOTFILES:-$HOME/dotfiles}"
-PKG="$DOTFILES/agents"
-SKILLS="$PKG/.agents/skills"
-CLAUDE_LINKS="$PKG/.claude/skills"
+SKILLS="$HOME/.agents/skills"
+CLAUDE_LINKS="$HOME/.claude/skills"
 AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
+# The skills CLI writes its lock to ~/.agents instead when this is unset.
+export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+LOCK="$XDG_STATE_HOME/skills/.skill-lock.json"
 
 say() { printf '%s\n' "$*"; }
 
@@ -29,55 +25,40 @@ skills_cli() {
   if command -v pnpm >/dev/null 2>&1; then pnpm dlx skills "$@"; else npx -y skills "$@"; fi
 }
 
-sync_claude_links() {
-  local n link
-  # One relative link per skill inside the package.
-  for dir in "$SKILLS"/*/; do
-    n=$(basename "$dir")
-    link="$CLAUDE_LINKS/$n"
-    [ -L "$link" ] || { ln -s "../../.agents/skills/$n" "$link"; say "added Claude link: $n"; }
-  done
-  # Drop package links whose skill is gone.
-  for link in "$CLAUDE_LINKS"/*; do
-    [ -L "$link" ] && [ ! -e "$link" ] && { rm "$link"; say "removed stale Claude link: $(basename "$link")"; }
-  done
-  # The skills CLI writes its own ~/.claude/skills/<name> -> ../../.agents/skills/<name>
-  # links; replace them with stow-owned ones so stow does not report conflicts.
-  for link in "$HOME/.claude/skills"/*; do
-    [ -L "$link" ] || continue
-    case "$(readlink "$link")" in
-      ../../.agents/skills/*|"$HOME/.agents/skills/"*) rm "$link" ;;
-    esac
-  done
+link_config() {
+  # These must be real folders: stow would otherwise link the whole folder into
+  # the public dotfiles repo, and credentials and skills would land there.
+  mkdir -p "$SKILLS" "$CLAUDE_LINKS" "$HOME/.claude/agents" "$HOME/.gemini" \
+    "$HOME/.config" "$HOME/.local/bin" "$HOME/.local/state"
   (cd "$DOTFILES" && stow -t "$HOME" -R agents)
 }
 
-drop_agy_duplicates() {
-  # agy reads ~/.agents/skills itself; links in its own skills folder are duplicates.
-  local dir="$HOME/.gemini/config/skills" link target
-  [ -d "$dir" ] || return 0
-  for link in "$dir"/*; do
-    [ -L "$link" ] || continue
-    target=$(readlink -f "$link" || true)
-    case "$target" in
-      "$SKILLS"/*) rm "$link"; say "removed duplicate agy link: $(basename "$link")" ;;
-    esac
+sync_claude_links() {
+  local n link
+  for dir in "$SKILLS"/*/; do
+    [ -d "$dir" ] || continue
+    n=$(basename "$dir")
+    link="$CLAUDE_LINKS/$n"
+    [ -e "$link" ] || { ln -sfn "../../.agents/skills/$n" "$link"; say "added Claude link: $n"; }
+  done
+  for link in "$CLAUDE_LINKS"/*; do
+    if [ -L "$link" ] && [ ! -e "$link" ]; then
+      rm "$link"
+      say "removed stale Claude link: $(basename "$link")"
+    fi
   done
 }
 
 agy_read_rules() {
-  # Let agy read skill files (SKILL.md and their references) without asking.
-  # settings.json also holds machine state (trusted workspaces), so it is not
-  # stowed; only these rules are merged in.
+  # Let agy read skill files without asking. settings.json also holds machine
+  # state (trusted workspaces), so it is not stowed; the rules are merged in.
   command -v jq >/dev/null 2>&1 || { say "jq missing: agy read rules not set"; return 0; }
   mkdir -p "$(dirname "$AGY_SETTINGS")"
   [ -f "$AGY_SETTINGS" ] || echo '{}' >"$AGY_SETTINGS"
   local tmp
   tmp=$(mktemp)
-  jq --arg a "$HOME/.agents/skills" \
-     --arg b "$HOME/.claude/skills" \
-     --arg c "$(readlink -f "$SKILLS")" '
-    .permissions.allow = (((.permissions.allow // []) + ["read_file(\($a))", "read_file(\($b))", "read_file(\($c))"]) | unique)
+  jq --arg a "$SKILLS" --arg b "$CLAUDE_LINKS" '
+    .permissions.allow = (((.permissions.allow // []) + ["read_file(\($a))", "read_file(\($b))"]) | unique)
   ' "$AGY_SETTINGS" >"$tmp"
   if ! cmp -s "$tmp" "$AGY_SETTINGS"; then
     cat "$tmp" >"$AGY_SETTINGS"
@@ -87,94 +68,104 @@ agy_read_rules() {
 }
 
 update_impeccable() {
-  # Impeccable's installer writes one build per agent. Install only the Claude
-  # Code build into a throwaway HOME and copy it into the package, so there is
-  # never a second (Codex) build. The engine binary is not kept in git: the
-  # launcher downloads and verifies it on first use.
+  # Impeccable's own installer writes one build per agent. Install only the
+  # Claude Code build into a throwaway HOME and copy it, so there is one copy.
   local tmp
   tmp=$(mktemp -d)
-  say "updating impeccable (Claude Code build)..."
+  say "installing impeccable (Claude Code build)..."
   if HOME="$tmp" npx -y impeccable install --global --providers=claude --no-hooks -y >/dev/null \
      && [ -f "$tmp/.claude/skills/impeccable/SKILL.md" ]; then
-    rsync -a --delete --exclude 'scripts/bin/' "$tmp/.claude/skills/impeccable/" "$SKILLS/impeccable/"
-    # An engine left next to the launcher is used without a version check;
-    # drop it so the launcher fetches the engine matching scripts/VERSION.
-    rm -rf "$SKILLS/impeccable/scripts/bin"
-    # Its Claude Code subagents ship with the same version.
-    rm -f "$PKG/.claude/agents"/impeccable-*.md
-    cp "$tmp/.claude/agents"/impeccable-*.md "$PKG/.claude/agents/"
+    mkdir -p "$SKILLS/impeccable" "$HOME/.claude/agents"
+    # --delete also drops the engine binary; the launcher fetches the matching one.
+    rsync -a --delete "$tmp/.claude/skills/impeccable/" "$SKILLS/impeccable/"
+    rm -f "$HOME/.claude/agents"/impeccable-*.md
+    cp "$tmp/.claude/agents"/impeccable-*.md "$HOME/.claude/agents/"
+    say "impeccable now $(grep -m1 '^version:' "$SKILLS/impeccable/SKILL.md" | cut -d' ' -f2)"
   else
     say "impeccable install failed; left unchanged"
   fi
   rm -rf "$tmp"
-  say "impeccable now $(grep -m1 '^version:' "$SKILLS/impeccable/SKILL.md" | cut -d' ' -f2)"
 }
 
 cmd_sync() {
   sync_claude_links
-  drop_agy_duplicates
   agy_read_rules
   say "synced: $(find "$SKILLS" -mindepth 1 -maxdepth 1 -type d | wc -l) skills"
 }
 
+commit_hint() { say "commit the lock file with: git -C \"$DOTFILES\" commit -m 'agents: update skills' agents/.local/state/skills"; }
+
+cmd_restore() {
+  command -v jq >/dev/null 2>&1 || { say "restore needs jq"; exit 1; }
+  link_config
+  local source name failed=0
+  local -a missing
+  while read -r source; do
+    missing=()
+    while read -r name; do
+      [ -f "$SKILLS/$name/SKILL.md" ] || missing+=("$name")
+    done < <(jq -r --arg s "$source" '.skills | to_entries[] | select(.value.source == $s) | .key' "$LOCK")
+    [ ${#missing[@]} -gt 0 ] || continue
+    say "installing ${#missing[@]} from $source"
+    skills_cli add "$source" -g -y -s "${missing[@]}" </dev/null || true
+    for name in "${missing[@]}"; do
+      [ -f "$SKILLS/$name/SKILL.md" ] || { say "FAILED: $name ($source)"; failed=1; }
+    done
+  done < <(jq -r '[.skills[].source] | unique[]' "$LOCK")
+  [ -f "$SKILLS/impeccable/SKILL.md" ] || update_impeccable
+  cmd_sync
+  return $failed
+}
+
 cmd_install() {
-  [ $# -ge 1 ] || { say "usage: agent-skills install <owner/repo | github-url | ./skill-folder> [skills CLI options]"; exit 2; }
-  local src=$1 name
-  case "$src" in
-    *pbakaus/impeccable*|impeccable)
-      # Its own installer would add a second build per agent; keep the Claude Code one only.
-      update_impeccable ;;
+  [ $# -ge 1 ] || { say "usage: agent-skills install <owner/repo | github-url> [skills CLI options]"; exit 2; }
+  case "$1" in
+    *pbakaus/impeccable*|impeccable) update_impeccable ;;
     *)
-      if [ -d "$src" ]; then
-        # A local skill folder (one with a SKILL.md): copy it in as it is.
-        [ -f "$src/SKILL.md" ] || { say "$src has no SKILL.md"; exit 1; }
-        name=$(basename "$(cd "$src" && pwd)")
-        [ ! -e "$SKILLS/$name" ] || { say "skill $name already exists in $SKILLS"; exit 1; }
-        cp -r "$src" "$SKILLS/$name"
-        say "copied $name into $SKILLS"
-      else
-        skills_cli add "$@" -g
-      fi ;;
+      [ ! -d "$1" ] || { say "local folders cannot be restored on another machine; push it to GitHub and install it from there"; exit 1; }
+      skills_cli add "$@" -g ;;
   esac
   cmd_sync
-  say "commit with: git -C \"$DOTFILES\" add agents && git -C \"$DOTFILES\" commit"
+  commit_hint
 }
 
 cmd_remove() {
   [ $# -ge 1 ] || { say "usage: agent-skills remove <name>..."; exit 2; }
   local n
   skills_cli remove "$@" -g -y || true
-  # Skills the CLI does not know (copied in by hand) go here.
   for n in "$@"; do
     case "$n" in */*|.|..|'') say "skipping invalid name: $n"; continue ;; esac
-    [ -e "$SKILLS/$n" ] && { rm -rf "${SKILLS:?}/$n"; say "removed $n"; }
+    [ ! -e "$SKILLS/$n" ] || { rm -rf "${SKILLS:?}/$n"; say "removed $n"; }
+    [ "$n" != impeccable ] || rm -f "$HOME/.claude/agents"/impeccable-*.md
   done
   cmd_sync
+  commit_hint
 }
 
 cmd_list() {
-  local lock="$PKG/.local/state/skills/.skill-lock.json" n src
+  local n src
   for dir in "$SKILLS"/*/; do
     n=$(basename "$dir")
-    src=$(jq -r --arg n "$n" '.skills[$n].source // "local (no source, update by hand)"' "$lock" 2>/dev/null || echo "?")
-    [ "$n" = impeccable ] && src="pbakaus/impeccable (agent-skills update impeccable)"
+    src=$(jq -r --arg n "$n" '.skills[$n].source // "NOT IN LOCK FILE"' "$LOCK" 2>/dev/null || echo "?")
+    [ "$n" != impeccable ] || src="pbakaus/impeccable"
     printf '%-24s %s\n' "$n" "$src"
   done
 }
 
 cmd_update() {
   [ "${1:-}" = impeccable ] || skills_cli update -g -y
-  update_impeccable
+  [ ! -d "$SKILLS/impeccable" ] || update_impeccable
   cmd_sync
-  say "review the changes with: git -C \"$DOTFILES\" status agents"
+  commit_hint
 }
 
 cmd=${1:-}; shift || true
 case "$cmd" in
+  restore) cmd_restore ;;
   install|add) cmd_install "$@" ;;
   remove|uninstall|rm) cmd_remove "$@" ;;
   list|ls) cmd_list ;;
   update) cmd_update "${1:-}" ;;
   sync) cmd_sync ;;
-  *) say "usage: agent-skills install <repo|url|folder> | remove <name>... | list | update [impeccable] | sync"; exit 2 ;;
+  *) say "usage: agent-skills restore | install <owner/repo> | remove <name>... | list | update [impeccable] | sync"; exit 2 ;;
 esac

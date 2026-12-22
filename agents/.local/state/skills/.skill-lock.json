@@ -454,6 +454,16 @@
       "sourceUrl": "https://github.com/coreyhaines31/marketingskills.git",
       "updatedAt": "2026-12-17T14:36:40.124Z"
     },
+    "reel": {
+      "commit": "2fe2e445bc9a8197acabaf89b9d24e3b0a84a619",
+      "installedAt": "2026-12-22T15:03:00.000Z",
+      "skillFolderHash": "2dd4edf6efdd87f3977c650177fc906a04d397a3",
+      "skillPath": "skills/reel/SKILL.md",
+      "source": "TheRaigeki/reelcast",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/TheRaigeki/reelcast.git",
+      "updatedAt": "2026-12-22T15:03:00.000Z"
+    },
     "referrals": {
       "commit": "913b9028f33948979784d5fe012f604d42eb9b7c",
       "installedAt": "2026-07-31T12:20:18.895Z",
@@ -513,6 +523,16 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/coreyhaines31/marketingskills.git",
       "updatedAt": "2026-12-17T14:36:40.131Z"
+    },
+    "seo-autopilot": {
+      "commit": "ceacf148911eb5fb187a122c8271cfe1613200e9",
+      "installedAt": "2026-12-22T15:03:01.256Z",
+      "skillFolderHash": "6374274b377c47e0a481dbb3d624819a1222f7fc",
+      "skillPath": "skills/seo-autopilot/SKILL.md",
+      "source": "TheRaigeki/seo-autopilot",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/TheRaigeki/seo-autopilot.git",
+      "updatedAt": "2026-12-22T15:03:01.256Z"
     },
     "signup": {
       "commit": "913b9028f33948979784d5fe012f604d42eb9b7c",

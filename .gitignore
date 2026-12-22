@@ -1,8 +1,12 @@
 .DS_STORE
 
-# agents: generated files inside vendored skills
-__pycache__/
-agents/.agents/skills/impeccable/scripts/bin/
+# agents: skills are installed from GitHub (agent-skills restore), and nothing
+# an agent writes to its own folder may end up in this public repo
+agents/.agents/
+agents/.claude/*
+!agents/.claude/CLAUDE.md
+agents/.gemini/*
+!agents/.gemini/GEMINI.md
 
 # hyprland: Nautilus bookmarks are machine-specific (written through the folded ~/.config/gtk-3.0 link)
 hyprland/.config/gtk-3.0/bookmarks
