@@ -29,7 +29,7 @@ agent-skills sync
 ## Everyday use
 
 ```sh
-agent-skills install <owner/repo>        # or a GitHub URL, e.g. https://github.com/nutlope/hallmark
+agent-skills install <owner/repo>        # or a GitHub URL
 agent-skills install ./my-skill          # a local folder with a SKILL.md (copied in)
 agent-skills remove <name>...
 agent-skills list                        # every skill and where it comes from
@@ -56,11 +56,11 @@ skills.sh security audits and records the source in the lock file.
   together with its subagents. Never run impeccable's own installer: that
   recreates a second, diverging copy. Its engine binary (`scripts/bin/`) is
   gitignored and downloaded by the launcher on first use.
-- Shown as "local" by `agent-skills list` and updated by hand: the claudekit
-  skills (banner-design, brand, design, design-system, slides, ui-styling),
-  ui-ux-pro-max and reel.
+- Skills shown as "local" by `agent-skills list` have no source and are updated
+  by hand.
+- An update replaces local edits to a skill. Check `git diff` before committing.
 
 ## Not in here
 
-Claude Code plugins (stripe, claude-seo) and the skills synced from claude.ai
+Claude Code plugins and the skills synced from claude.ai
 stay Claude Code only; they depend on Claude Code's own tools.
