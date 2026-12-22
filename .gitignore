@@ -7,6 +7,8 @@ agents/.claude/*
 !agents/.claude/CLAUDE.md
 agents/.gemini/*
 !agents/.gemini/GEMINI.md
+agents/.codex/*
+!agents/.codex/AGENTS.md
 
 # hyprland: Nautilus bookmarks are machine-specific (written through the folded ~/.config/gtk-3.0 link)
 hyprland/.config/gtk-3.0/bookmarks

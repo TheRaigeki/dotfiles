@@ -28,7 +28,7 @@ skills_cli() {
 link_config() {
   # These must be real folders: stow would otherwise link the whole folder into
   # the public dotfiles repo, and credentials and skills would land there.
-  mkdir -p "$SKILLS" "$CLAUDE_LINKS" "$HOME/.claude/agents" "$HOME/.gemini" \
+  mkdir -p "$SKILLS" "$CLAUDE_LINKS" "$HOME/.claude/agents" "$HOME/.gemini" "$HOME/.codex" \
     "$HOME/.config" "$HOME/.local/bin" "$HOME/.local/state"
   (cd "$DOTFILES" && stow -t "$HOME" -R agents)
 }
